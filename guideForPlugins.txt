@@ -1,8 +1,47 @@
-To make a plugin that will run just at start you need to make a 'plugins.elua' in your .config/editator
-And to make a plugin that will run in a loop until the editor is closed make a 'loop.elua' in your .config/editator
+EDITATOR PLUGIN GUIDE (v0.5)
+===========================
 
-Functions:
-- set_color(<element name (string)>, {r, g, b})
+To make a plugin, create a 'plugins.elua' in your ~/.config/editator/ directory.
+It runs ONCE at startup (and again if you use the 'I' command in command mode,
+which is not recommended since it's pretty broken). It is plain Lua, so use it to
+set colors and settings and to register callbacks with on().
+
+Other files in ~/.config/editator/:
+- colorup.lua          The highlighting engine (defines highlight / highlight_viewport).
+- syntax/<ext>.lua     One file per file type, it must end with "return { ... }".
+                       The autocompletion words are also taken from here.
+- plugins.elua         Your plugin.
+
+
+NOTE ABOUT THE API
+------------------
+The editing functions (get_current_line, set_line, insert_at_cursor...) are meant
+to be called from inside an on() callback, or directly in plugins.elua at startup.
+Don't call them from anywhere else.
+
+
+EVENTS
+------
+on(<event name (string)>, <function>)
+    Registers a callback. Callbacks run synchronously, so keep them fast.
+    If a callback returns true it means "I handled this" (convention).
+    If a callback errors, the message is shown in the bottom prompt as "plugin error: ...".
+
+    |-char   Fired after a printable character is typed. The function receives the
+             character as a string. The cursor is already AFTER the typed character,
+             and the typed character + anything the plugin inserts is ONE undo step.
+
+Example (auto close brackets):
+    on("char", function(c)
+        if c == "(" then insert_at_cursor(")") end
+        if c == "[" then insert_at_cursor("]") end
+        if c == "{" then insert_at_cursor("}") end
+    end)
+
+
+COLORS
+------
+set_color(<element name (string)>, {r, g, b})
     |-keyword
     |-type (built in types)
     |-built_in_function
@@ -11,29 +50,93 @@ Functions:
     |-special_keyword
     |-string
     |-comment
+    |-default_color (fg default/not highlighted color)
     |-line_count_fg
     |-line_count_bg
     |-cursor_line_count_fg
     |-cursor_line_count_bg
-    |-default_color (fg default/not highlighted color)
     |-bottom_bar_bg
     |-bottom_bar_fg
+    |-autocomplete (color of the ghost text)
+    |-selection_bg (background of the selected text)
 
-- get_attribute(<element name (string)>) -> returns a string
+    An unknown name shows "set_color: unknown color name" in the prompt.
+
+Example:
+    set_color("selection_bg", {38, 79, 120})
+
+
+ATTRIBUTES
+----------
+get_attribute(<element name (string)>) -> returns a string (last_key returns a number)
     |-file_name
-    |-last_char (last pressed character (character))
+    |-last_char (last pressed character, "" if it wasn't a character)
     |-last_key  (last pressed key (number))
 
-- set_attribute(<element name (string)>, <new value for the attribute (string)>)
+set_attribute(<element name (string)>, <new value (string)>)
     |-file_name
-    |-cursor_type (block, blinking_block, vertical_line, blinking_vertical_line, horizontal_line, blinking_horizontal_line)
+    |-cursor_type (block, blinking_block, vertical_line, blinking_vertical_line,
+                   horizontal_line, blinking_horizontal_line)
 
-- wait(number)
 
-- set_line(<line number (number)>, <what to change the line into (string)>)
+TEXT AND CURSOR
+---------------
+Lines and columns are 1 based.
 
-- get_current_line() -> returns a string
+get_cursor_pos() -> returns column, line (x, y)
+    Example: local x, y = get_cursor_pos()
 
-- get_cursor_pos() -> return ycursor, xcursor
+get_current_line() -> returns the text of the line under the cursor (string)
 
-- append_line_at(number)
+set_line(<line number (number)>, <new text (string)>)
+    Replaces a whole line. Not part of the undo history, and the line is
+    re-highlighted after the callbacks finish.
+
+insert_at_cursor(<text (string)>)
+    Inserts text at the cursor WITHOUT moving the cursor.
+
+append_line_at(<index (number)>)
+    Inserts an empty line before position <index> (0 puts it at the very top,
+    the number of lines puts it at the end). Out of range values are clamped.
+
+
+SELECTION AND CLIPBOARD
+-----------------------
+get_selection() -> returns the selected text (string), or nil if nothing is selected
+
+get_clipboard() -> returns the clipboard text (the desktop clipboard if available,
+                   otherwise the editor's internal one)
+
+set_clipboard(<text (string)>)
+    Copies text to the internal register, to the terminal (OSC 52) and to the
+    desktop clipboard (wl-copy / xclip / xsel / pbcopy, when available).
+
+
+AUTOCOMPLETION
+--------------
+The ghost text after the cursor is accepted with Ctrl+F (or Ctrl+Tab on terminals
+that can send it). It needs highlighting on. Words come from syntax/<ext>.lua.
+
+set_autocomplete(<true/false>)
+    Turn it off or on (default: on).
+
+add_completions(<file type (string)>, {<word>, <word>, ...})
+    Adds extra words for a file type (the file extension, like "go" or "lua").
+
+Example:
+    set_autocomplete(true)
+    set_color("autocomplete", {90, 200, 90})
+    add_completions("go", {"Println", "Sprintf", "Errorf"})
+
+
+FULL EXAMPLE (plugins.elua)
+---------------------------
+    set_color("keyword", {197, 134, 192})
+    set_color("string", {206, 145, 120})
+    set_color("selection_bg", {38, 79, 120})
+    set_attribute("cursor_type", "vertical_line")
+    add_completions("go", {"Println", "Sprintf"})
+
+    on("char", function(c)
+        if c == "(" then insert_at_cursor(")") end
+    end)
